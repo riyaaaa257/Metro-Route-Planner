@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Delhi Metro Route Planner</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet"><style>
+:root{color-scheme:light dark;--bg:#eef1f8;--card:#fff;--fg:#14213d;--mute:#5d6880;--line:#dde2ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1322;--card:#172036;--fg:#eef2fb;--mute:#9ca8c3;--line:#2b3753}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 Outfit,system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{background:linear-gradient(135deg,#14213d,#3a2670);color:#fff;padding:2.2rem 1.25rem 5rem;text-align:center}
+h1{font-size:2.1rem;line-height:1.1;margin:0 0 .4rem}header p{margin:0;opacity:.8}
+.bar{display:flex;gap:4px;max-width:16rem;margin:1rem auto 0}.bar i{flex:1;height:6px;border-radius:3px}
+main{max-width:31rem;margin:-3.5rem auto 0;padding:0 1rem 2rem}
+.card{background:var(--card);border-radius:20px;padding:1.25rem;box-shadow:0 12px 30px #0a103022;margin-bottom:1rem}
+label{display:block;font-weight:600;font-size:.9rem;margin-top:.75rem}
+input,select,button{font:inherit;width:100%;padding:.8rem 1rem;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg)}
+button{margin-top:1.1rem;border:0;background:#5b3fd1;color:#fff;font-weight:700;cursor:pointer}button:hover{background:#4a31b5}
+:focus-visible{outline:3px solid #8d73ff;outline-offset:2px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:0 0 .6rem}
+.stats div{background:var(--bg);border-radius:14px;padding:.7rem .9rem}.stats b{display:block;font-size:1.7rem}.stats span,small{color:var(--mute);font-size:.82rem}
+ol{list-style:none;padding:0;margin:1rem 0 0}
+li{position:relative;padding:.3rem 0 .3rem 2rem}
+li:before{content:"";position:absolute;left:.45rem;top:0;bottom:0;width:6px;background:var(--c)}
+li:after{content:"";position:absolute;left:.2rem;top:.65rem;width:9px;height:9px;border-radius:50%;background:var(--card);border:3px solid var(--c)}
+li.change{font-weight:700}
+</style></head><body>
+<header><h1>Delhi Metro Route Planner</h1><p>Your route, time and fare in one tap</p><div class="bar"><i style="background:#d7263d"></i><i style="background:#e8b100"></i><i style="background:#1565c0"></i><i style="background:#7b3fa0"></i><i style="background:#e8649a"></i><i style="background:#b0006d"></i><i style="background:#2e8b45"></i><i style="background:#808080"></i><i style="background:#f28c28"></i></div></header><main><div class="card">
+<label for="a">From</label><input id="a" list="s" placeholder="Type a station">
+<label for="b">To</label><input id="b" list="s" placeholder="Type a station">
+<datalist id="s"></datalist>
+<label for="m">Prefer</label><select id="m"><option value="0">Fastest route</option><option value="1">Fewest line changes</option></select>
+<button id="go" disabled>Find route</button>
+</div>
+<div id="res" aria-live="polite"></div>
+<p><small>Covers Red, Yellow, Blue, Violet, Pink, Magenta, Green, Grey and Airport Express lines. Golden Line is not included. Times are estimates (2 min per stop, 5 min per change). Fares assume about 1.25 km per stop. National holidays charge the Sunday rate, which is not detected. Fares are estimated at 1.2 km per stop. Check DMRC before you travel.</small></p></main>
+<script>
+const LINES=[["Red","#d7263d"],["Yellow","#e8b100"],["Blue","#1565c0"],["Violet","#7b3fa0"],["Pink","#e8649a"],["Magenta","#b0006d"],["Green","#2e8b45"],["Grey","#808080"],["Orange (Airport Express)","#f28c28"]];
+const $=id=>document.getElementById(id);let W,names=[];
+function str(p){const m=new Uint8Array(W.memory.buffer);let e=p;while(m[e])e++;return new TextDecoder().decode(m.slice(p,e))}
+WebAssembly.instantiate(Uint8Array.from(atob("__WASM__"),c=>c.charCodeAt(0))).then(({instance})=>{
+  W=instance.exports;if(W.__wasm_call_ctors)W.__wasm_call_ctors();
+  const n=W.init();for(let i=0;i<n;i++)names.push(str(W.stationName(i)));
+  $("s").innerHTML=[...names].sort().map(x=>`<option value="${x}">`).join("");$("go").disabled=false;
+}).catch(()=>$("res").textContent="The planner could not load. Open this page in a recent browser.");
+$("go").onclick=()=>{
+  const find=v=>names.findIndex(x=>x.toLowerCase()===v.trim().toLowerCase());
+  const a=find($("a").value),b=find($("b").value),res=$("res");
+  if(a<0||b<0){res.textContent="Choose both stations from the suggestions.";return}
+  if(a===b){res.textContent="Choose two different stations.";return}
+  let rows=str(W.route(a,b,+$("m").value)).trim().split("\n").map(r=>[+r[0],r.slice(1)]);
+  let html="",stops=0,changes=0;
+  rows.forEach(([l,s],i)=>{
+    const prev=rows[i-1],change=prev&&(prev[1]===s||prev[0]!==l);
+    if(change)changes++;else if(prev)stops++;
+    html+=`<li class="${change?"change":""}" style="--c:${LINES[l][1]}">${change?`Change to the ${LINES[l][0]} Line at ${s}`:s+(i?"":` (${LINES[l][0]} Line)`)}</li>`;
+  });
+  const mins=stops*2+changes*5,km=stops*1.2,sun=new Date().getDay()===0;
+  const k=km<=2?0:km<=5?1:km<=12?2:km<=21?3:km<=32?4:5;
+  const air=rows.some(r=>r[0]===8);
+  const fare=air?"See DMRC":"₹"+(sun?[11,11,21,32,43,54]:[11,21,32,43,54,64])[k];
+  const eta=new Date(Date.now()+mins*60000).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+  res.innerHTML=`<div class="card"><div class="stats"><div><span>Travel time</span><b>${mins} min</b></div><div><span>${air?"Airport Express fare":sun?"Sunday fare (est.)":"Fare (est.)"}</span><b>${fare}</b></div></div><p><small>Leave now, arrive around ${eta}. ${stops} stops, ${changes} line change${changes===1?"":"s"}.</small></p><ol>${html}</ol></div>`;
+};
+</script></body></html>
